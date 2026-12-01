@@ -1,0 +1,61 @@
+name: CI-CD ASP.NET + Angular
+
+on:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+jobs:
+  # ---------------- 1. TEST (compilación) ----------------
+  test:
+    runs-on: self-hosted
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      # El proyecto no tiene pruebas unitarias: se verifica que la API compile en un contenedor con el SDK 3.1
+      - name: Compilar la API (dotnet build)
+        run: |
+          docker run --rm -v "$PWD/webapi":/src:ro \
+            mcr.microsoft.com/dotnet/sdk:3.1 \
+            sh -c "cp -r /src /app && cd /app && dotnet build -c Release -o /tmp/out"
+
+  # ---------------- 2. BUILD ----------------
+  build:
+    runs-on: self-hosted
+    needs: test
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Construir imágenes Docker
+        run: docker compose build
+
+  # ---------------- 3. DEPLOY ----------------
+  deploy:
+    runs-on: self-hosted
+    needs: build
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Levantar / actualizar contenedores
+        run: docker compose up -d --remove-orphans
+
+      - name: Verificar que la API responda
+        run: |
+          for i in $(seq 1 40); do
+            if curl -sf http://localhost:5000/api/customers > /dev/null; then
+              echo "Backend OK"; exit 0
+            fi
+            echo "Esperando backend... ($i/40)"; sleep 5
+          done
+          docker compose logs backend | tail -50
+          exit 1
+
+      - name: Verificar el frontend
+        run: curl -sf http://localhost:4200 > /dev/null && echo "Frontend OK"
+
+      - name: Estado de los contenedores
+        if: always()
+        run: docker compose ps

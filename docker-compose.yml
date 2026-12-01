@@ -1,0 +1,54 @@
+name: customers
+
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: customers-db
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "Examen2do_SQL!"
+    volumes:
+      - db_data:/var/opt/mssql                     # persistencia de datos
+    networks:
+      - customers-net
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Examen2do_SQL!' -C -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  backend:
+    build: ./webapi
+    image: customers-backend
+    container_name: customers-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy                 # espera a que SQL Server este listo
+    environment:
+      ConnectionStrings__Default: "Server=db,1433;Database=testdb;User Id=sa;Password=Examen2do_SQL!;TrustServerCertificate=True;"
+    ports:
+      - "5000:5000"                                # el frontend llama a http://localhost:5000/api/
+    networks:
+      - customers-net
+
+  frontend:
+    build: ./angular
+    image: customers-frontend
+    container_name: customers-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "4200:80"                                  # el backend solo acepta CORS desde localhost:4200
+    networks:
+      - customers-net
+
+networks:
+  customers-net:
+    driver: bridge
+
+volumes:
+  db_data:
